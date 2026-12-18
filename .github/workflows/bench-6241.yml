@@ -1,0 +1,66 @@
+name: bench-6241
+
+# Temporary benchmark matrix for PR #6256 (issue #6241).
+# Not part of the PR: this workflow lives only on the bench/6241-matrix branch.
+
+on:
+  push:
+    branches:
+      - bench/6241-matrix
+  workflow_dispatch:
+
+jobs:
+  bench-unix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch base (upstream develop at the branch point)
+        run: |
+          git init base
+          git -C base remote add origin https://github.com/nlohmann/json.git
+          git -C base fetch --depth 1 origin a3e89e57fe312c05589d617e1b03a3c7b1ba7a54
+          git -C base checkout FETCH_HEAD
+
+      - name: Install clang and libc++
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq clang libc++-dev libc++abi-dev
+
+      - name: gcc (libstdc++)
+        run: |
+          g++ -std=c++17 -O2 -Ibase/include bench-6241.cpp -o bench_before_gcc
+          g++ -std=c++17 -O2 -Iinclude bench-6241.cpp -o bench_after_gcc
+          echo "=== gcc BEFORE ==="; ./bench_before_gcc
+          echo "=== gcc AFTER ==="; ./bench_after_gcc
+
+      - name: clang (libc++)
+        run: |
+          clang++ -std=c++17 -O2 -stdlib=libc++ -Ibase/include bench-6241.cpp -o bench_before_libcxx
+          clang++ -std=c++17 -O2 -stdlib=libc++ -Iinclude bench-6241.cpp -o bench_after_libcxx
+          echo "=== clang/libc++ BEFORE ==="; ./bench_before_libcxx
+          echo "=== clang/libc++ AFTER ==="; ./bench_after_libcxx
+
+  bench-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch base (upstream develop at the branch point)
+        shell: bash
+        run: |
+          git init base
+          git -C base remote add origin https://github.com/nlohmann/json.git
+          git -C base fetch --depth 1 origin a3e89e57fe312c05589d617e1b03a3c7b1ba7a54
+          git -C base checkout FETCH_HEAD
+
+      - name: Set up MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: MSVC
+        shell: cmd
+        run: |
+          cl /nologo /std:c++17 /O2 /EHsc /Ibase\include bench-6241.cpp /Fe:bench_before_msvc.exe
+          cl /nologo /std:c++17 /O2 /EHsc /Iinclude bench-6241.cpp /Fe:bench_after_msvc.exe
+          echo === MSVC BEFORE ===
+          bench_before_msvc.exe
+          echo === MSVC AFTER ===
+          bench_after_msvc.exe
