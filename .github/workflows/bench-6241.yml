@@ -2,6 +2,8 @@ name: bench-6241
 
 # Temporary benchmark matrix for PR #6256 (issue #6241).
 # Not part of the PR: this workflow lives only on the bench/6241-matrix branch.
+# Runs the same benchmark 7 times per binary, alternating before/after, and
+# reports the minimum per metric to dampen CI runner noise.
 
 on:
   push:
@@ -29,15 +31,25 @@ jobs:
         run: |
           g++ -std=c++17 -O2 -Ibase/include bench-6241.cpp -o bench_before_gcc
           g++ -std=c++17 -O2 -Iinclude bench-6241.cpp -o bench_after_gcc
-          echo "=== gcc BEFORE ==="; ./bench_before_gcc
-          echo "=== gcc AFTER ==="; ./bench_after_gcc
+          rm -f before_gcc.log after_gcc.log
+          for i in 1 2 3 4 5 6 7; do
+            ./bench_before_gcc >> before_gcc.log
+            ./bench_after_gcc >> after_gcc.log
+          done
+          echo "=== gcc (libstdc++) ==="
+          python3 aggregate-bench.py before_gcc.log after_gcc.log
 
       - name: clang (libc++)
         run: |
           clang++ -std=c++17 -O2 -stdlib=libc++ -Ibase/include bench-6241.cpp -o bench_before_libcxx
           clang++ -std=c++17 -O2 -stdlib=libc++ -Iinclude bench-6241.cpp -o bench_after_libcxx
-          echo "=== clang/libc++ BEFORE ==="; ./bench_before_libcxx
-          echo "=== clang/libc++ AFTER ==="; ./bench_after_libcxx
+          rm -f before_libcxx.log after_libcxx.log
+          for i in 1 2 3 4 5 6 7; do
+            ./bench_before_libcxx >> before_libcxx.log
+            ./bench_after_libcxx >> after_libcxx.log
+          done
+          echo "=== clang (libc++) ==="
+          python3 aggregate-bench.py before_libcxx.log after_libcxx.log
 
   bench-windows:
     runs-on: windows-latest
@@ -60,7 +72,11 @@ jobs:
         run: |
           cl /nologo /std:c++17 /O2 /EHsc /Ibase\include bench-6241.cpp /Fe:bench_before_msvc.exe
           cl /nologo /std:c++17 /O2 /EHsc /Iinclude bench-6241.cpp /Fe:bench_after_msvc.exe
-          echo === MSVC BEFORE ===
-          bench_before_msvc.exe
-          echo === MSVC AFTER ===
-          bench_after_msvc.exe
+          if exist before_msvc.log del before_msvc.log
+          if exist after_msvc.log del after_msvc.log
+          for /L %%i in (1,1,7) do (
+            bench_before_msvc.exe >> before_msvc.log
+            bench_after_msvc.exe >> after_msvc.log
+          )
+          echo === MSVC ===
+          python aggregate-bench.py before_msvc.log after_msvc.log
