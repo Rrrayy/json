@@ -1303,6 +1303,13 @@ class json_pointer
     {
         const string_t* path = nullptr;
         std::vector<std::pair<std::size_t, BasicJsonType*>> steps{};
+        // Whether every object lookup should copy the reference token into the
+        // caller's buffer instead of comparing it as a std::string_view. Set by
+        // callers whose patch has several operations: the buffer is then reused
+        // and the copy is cheap, while comparing std::string with
+        // std::string_view measured slower than that copy on MSVC and libc++
+        // (see #6241). Not reset by reset(): it is a property of the whole call.
+        bool prefer_copy = false;
 
         void reset() noexcept
         {
@@ -1416,14 +1423,15 @@ class json_pointer
                 const auto find_object_member = [&]() -> BasicJsonType *
                 {
 #ifdef JSON_HAS_CPP_17
-                    // A std::string_view lookup avoids the token copy when the copy would allocate;
-                    // see #6241 for measurements. Types without capacity() keep the copying path (#5994).
+                    // A std::string_view lookup avoids the token copy when the copy would allocate
+                    // and the buffer is not reused across operations; see #6241. Types without
+                    // capacity() keep the copying path (#5994).
                     if constexpr (detail::is_usable_as_key_type<typename BasicJsonType::object_comparator_t,
                                   typename BasicJsonType::object_t::key_type,
                                   std::string_view, true, false>::value
                                   && detail::has_capacity<string_t>::value)
                     {
-                        if (static_cast<std::size_t>(end - begin) > token.capacity())
+                        if (!cache.prefer_copy && static_cast<std::size_t>(end - begin) > token.capacity())
                         {
                             const auto it = ptr->m_data.m_value.object->find(std::string_view(begin, static_cast<std::size_t>(end - begin)));
                             if (JSON_HEDLEY_UNLIKELY(it == ptr->m_data.m_value.object->end()))
